@@ -1,0 +1,3 @@
+-r requirements-serving.txt
+optuna==4.4.0
+python-multipart==0.0.22

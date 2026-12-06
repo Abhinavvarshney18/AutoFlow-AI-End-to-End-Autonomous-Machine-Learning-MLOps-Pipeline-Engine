@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6fa">
+  <meta name="description" content="Train, deploy, and monitor tabular machine learning models with AutoFlow AI.">
+  <title>AutoFlow AI — ML Workspace</title>
+  <link rel="icon" type="image/webp" href="/static/flow-banner.webp">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/operations.css">
+  <script src="/static/app.js" type="module"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#/overview">
+        <span class="brand-mark" data-icon="flow" aria-hidden="true"></span>
+        <span><b>AutoFlow<span class="brand-ai"> AI</span></b><small>ML OPERATIONS</small></span>
+      </a>
+      <p class="nav-caption">WORKSPACE</p>
+      <nav class="nav" aria-label="Workspace">
+        <a href="#/overview" data-page="overview"><i data-icon="grid"></i> Overview</a>
+        <a href="#/datasets" data-page="datasets"><i data-icon="database"></i> Datasets</a>
+        <a href="#/experiments" data-page="experiments"><i data-icon="flask"></i> Experiments</a>
+      </nav>
+      <p class="nav-caption nav-section">MODEL DELIVERY</p>
+      <nav class="nav" aria-label="Model delivery">
+        <a href="#/registry" data-page="registry"><i data-icon="layers"></i> Model registry</a>
+        <a href="#/releases" data-page="releases"><i data-icon="route"></i> Releases</a>
+        <a href="#/deployments" data-page="deployments"><i data-icon="box"></i> Deployments</a>
+        <a href="#/monitor" data-page="monitor"><i data-icon="activity"></i> Monitoring</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <a class="docs-link" href="/docs" target="_blank" rel="noopener"><i data-icon="book"></i> API documentation <span data-icon="external"></span></a>
+        <div class="workspace"><span class="avatar" data-icon="chip"></span><span><b>Local workspace</b><small>Self-hosted</small></span></div>
+      </div>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <button class="icon-button menu-toggle" data-action="menu" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false"><i data-icon="menu"></i></button>
+        <div class="breadcrumbs"><span>Workspace</span><i data-icon="chevron"></i><strong id="crumb">Overview</strong></div>
+        <div class="top-actions">
+          <button class="search-button" data-action="search"><i data-icon="search"></i><span>Search workspace</span><kbd>Ctrl K</kbd></button>
+          <button class="icon-button" id="access-key" data-action="access" aria-label="Workspace access key" hidden><i data-icon="lock"></i></button>
+        </div>
+      </header>
+      <main id="content" aria-busy="true"><div class="loading"><span class="spinner"></span> Loading workspace</div></main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input id="upload" type="file" accept=".csv,text/csv" hidden>
+</body>
+</html>
