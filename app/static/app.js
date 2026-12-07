@@ -147,8 +147,8 @@ function setDialog(title, description, body) {
   if (!dialog.open) dialog.showModal();
 }
 
-function statsCard(title, value, foot, symbol, color, path) {
-  return `<a class="stat" href="${path}"><span class="stat-top">${glyph(symbol, color)}${escape(title)}</span>
+function statsCard(title, value, foot, symbol, path) {
+  return `<a class="stat" href="${path}"><span class="stat-top">${escape(title)}${icon(symbol)}</span>
     <strong class="stat-value">${number.format(value)}</strong><small>${escape(foot)}</small></a>`;
 }
 
@@ -172,11 +172,57 @@ function runTable(runs, compact = false) {
 function chart(history) {
   const peak = Math.max(1, ...history.map(item => item.count));
   return `<div class="chart" aria-label="Prediction activity for the last seven days">${history.map(item => {
-    const label = item.date.slice(8);
-    const level = Math.max(4, Math.round(100 * item.count / peak));
-    return `<div class="chart-slot" title="${item.date}: ${item.count} predictions">
-      <div class="chart-track"><div class="chart-bar" style="--level:${level}%"></div></div><span>${label}</span></div>`;
+    const date = new Date(`${item.date}T12:00:00Z`);
+    const label = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(date);
+    const level = item.count ? Math.max(4, Math.round(100 * item.count / peak)) : 0;
+    const volume = `${number.format(item.count)} prediction${item.count === 1 ? "" : "s"}`;
+    return `<div class="chart-slot" role="img" title="${escape(item.date)} · ${volume}"
+      aria-label="${escape(label)}, ${volume}">
+      <div class="chart-track"><div class="chart-bar" style="--level:${level}%"></div></div><span>${escape(label)}</span></div>`;
   }).join("")}</div>`;
+}
+
+function releaseBoard(release, total) {
+  if (!release) {
+    return `<section class="release-board"><div class="release-board-copy">
+      <div class="release-board-label">${icon("route")} Release routing</div>
+      <h2>Release your first model</h2>
+      <p>Choose a trained model to start serving predictions.</p>
+      ${link("Open release center", "#/releases", { icon: "arrow", type: "console" })}
+    </div></section>`;
+  }
+  const attempt = release.attempt;
+  const candidateWeight = attempt?.phase === "canary" ? attempt.traffic : 0;
+  const slug = encodeURIComponent(release.id);
+  const node = (title, run, weight, candidate = false) => `
+    <div class="routing-node ${candidate ? "routing-candidate" : ""} ${weight ? "with-traffic" : ""}">
+      <div><span>${title}</span><code>${escape(run || "Unassigned")}</code></div>
+      <strong>${weight}%</strong>
+    </div>`;
+  return `<section class="release-board" aria-label="Release routing">
+    <div class="release-board-copy">
+      <div class="release-board-label">${icon("route")} Release routing</div>
+      <h2>${escape(release.name)}</h2>
+      <code class="release-board-url"><b>POST</b> /api/releases/${escape(release.id)}/predict</code>
+      <div class="actions">
+        ${link("Open release", `#/releases/${slug}`, { icon: "arrow", type: "console" })}
+        ${total > 1 ? link(`View all ${total} endpoints`, "#/releases", { type: "console-text" }) : ""}
+      </div>
+    </div>
+    <div class="routing-diagram" aria-label="Traffic allocation">
+      <div class="routing-heading"><span>TRAFFIC ALLOCATION</span>${badge(attempt?.phase || "active")}</div>
+      <div class="routing-grid">
+        <div class="routing-source">${icon("activity")}<span>Requests</span></div>
+        <div class="routing-destinations">
+          ${node("Champion", release.champion, 100 - candidateWeight)}
+          ${node(attempt?.phase === "shadow" ? "Shadow candidate" : "Candidate", attempt?.candidate, candidateWeight, true)}
+        </div>
+      </div>
+      <div class="routing-meter" role="img" aria-label="${100 - candidateWeight}% champion, ${candidateWeight}% candidate">
+        <span style="width:${100 - candidateWeight}%"></span>
+      </div>
+    </div>
+  </section>`;
 }
 
 async function overview() {
@@ -187,33 +233,25 @@ async function overview() {
   const status = health.training_worker
     ? '<span class="engine"><span class="dot"></span> Engine online</span>'
     : '<span class="engine offline"><span class="dot"></span> Worker unavailable</span>';
-  const endpoints = data.releases.map(item =>
-    `<a class="endpoint" href="#/releases/${item.id}"><span class="endpoint-info">${glyph("route", "green")}
-      <span><b>${escape(item.name)}</b><small>Champion · ${escape(item.champion)}</small></span></span>
-      ${badge(item.attempt?.phase || "active")}</a>`).join("");
+  const release = data.releases.find(item => item.attempt) || data.releases[0];
+  const weeklyPredictions = traffic.history.reduce((sum, day) => sum + day.count, 0);
   return {
     poll: counts.training ? 2500 : 10000,
-    html: heading("Workspace overview", "Track experiments, model releases, and prediction activity.", status) + `
-      <section class="hero"><div class="hero-content">
-        <div class="hero-label">${icon("route")} Model delivery</div>
-        <h2>Train models.<br><span>Release with control.</span></h2>
-        <p>Benchmark your dataset, evaluate a challenger, and roll out a new model behind a stable prediction endpoint.</p>
-        <div class="actions">${action("New experiment", "new", { icon: "plus", type: "hero-primary" })}
-        ${link("Open release center", "#/releases", { icon: "arrow", type: "hero-link" })}</div>
-      </div></section>
+    html: heading("Workspace overview", "Track training, model releases, and prediction traffic.",
+      `<div class="actions overview-actions">${status}${action("New experiment", "new", { icon: "plus" })}</div>`) + `
       <section class="stats" aria-label="Workspace totals">
-        ${statsCard("Datasets", counts.datasets, "Ready for training", "database", "blue", "#/datasets")}
-        ${statsCard("Experiments", counts.experiments, `${counts.completed} completed · ${counts.training} in progress`, "flask", "", "#/experiments")}
-        ${statsCard("Release endpoints", counts.releases, `${counts.active} direct deployments`, "route", "green", "#/releases")}
-        ${statsCard("Predictions", traffic.predictions, `Across ${number.format(traffic.requests)} API requests`, "activity", "orange", "#/monitor")}
+        ${statsCard("Datasets", counts.datasets, "Available for training", "database", "#/datasets")}
+        ${statsCard("Experiments", counts.experiments, `${counts.completed} completed · ${counts.training} in progress`, "flask", "#/experiments")}
+        ${statsCard("Release endpoints", counts.releases, `${counts.active} direct deployment${counts.active === 1 ? "" : "s"}`, "route", "#/releases")}
+        ${statsCard("Predictions", traffic.predictions, `Across ${number.format(traffic.requests)} API request${traffic.requests === 1 ? "" : "s"}`, "activity", "#/monitor")}
       </section>
+      ${releaseBoard(release, counts.releases)}
       <div class="dashboard-grid">
         ${panel("Recent experiments", "Track training runs and cross-validation scores.",
-          runTable(data.runs.slice(0, 4), true), link("View all", "#/experiments", { type: "text" }), false)}
-        ${panel("Release health", "Champions and active rollouts.",
-          (endpoints || '<p class="quiet">No release endpoints yet.</p>') +
-          '<div class="activity-head"><strong>Prediction activity</strong><span>Last 7 days</span></div>' +
-          chart(traffic.history), link("View releases", "#/releases", { type: "text" }))}
+          runTable(data.runs.slice(0, 4), true), link("All experiments", "#/experiments", { type: "text", icon: "arrow" }), false)}
+        ${panel("Prediction activity", "Last 7 days", `<div class="traffic-volume">
+          <strong>${number.format(weeklyPredictions)}</strong><span>prediction${weeklyPredictions === 1 ? "" : "s"}</span></div>${chart(traffic.history)}`,
+          link("Monitoring", "#/monitor", { type: "text", icon: "arrow" }))}
       </div>`,
   };
 }
