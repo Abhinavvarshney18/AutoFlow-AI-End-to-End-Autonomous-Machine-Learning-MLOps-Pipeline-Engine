@@ -28,7 +28,32 @@ jobs:
       - run: docker build -t autoflow-ci .
       - name: Verify workspace container
         run: |
-          docker run -d --rm --name autoflow-ci -e AUTOFLOW_SEED_DEMO=0 -p 127.0.0.1:8000:8000 autoflow-ci
-          trap 'docker logs autoflow-ci; docker stop autoflow-ci' EXIT
-          curl --retry 15 --retry-delay 2 --retry-connrefused --fail http://127.0.0.1:8000/health
-          curl --fail http://127.0.0.1:8000/api/releases
+          set -euo pipefail
+          container=$(docker run -d -e AUTOFLOW_SEED_DEMO=0 -p 127.0.0.1::8000 autoflow-ci)
+          cleanup() {
+            if (( $? != 0 )); then
+              docker inspect --format '{{.State.Status}} (exit {{.State.ExitCode}})' "$container" || true
+              docker logs "$container" || true
+            fi
+            docker rm --force "$container" >/dev/null || true
+          }
+          trap cleanup EXIT
+          base_url="http://$(docker port "$container" 8000/tcp)"
+
+          for attempt in {1..30}; do
+            if health=$(curl --fail --silent --max-time 3 "$base_url/health"); then
+              break
+            fi
+            if [[ $(docker inspect --format '{{.State.Running}}' "$container") != true ]]; then
+              echo "AutoFlow exited before becoming ready."
+              exit 1
+            fi
+            if (( attempt == 30 )); then
+              echo "AutoFlow did not become ready before the deadline."
+              exit 1
+            fi
+            sleep 2
+          done
+
+          python -c 'import json, sys; health = json.load(sys.stdin); assert health["status"] == "ok" and health["training_worker"] is True' <<<"$health"
+          curl --fail --silent --show-error --max-time 10 "$base_url/api/releases"
