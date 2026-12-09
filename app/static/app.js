@@ -435,15 +435,20 @@ function releaseResult(result) {
 function gatePanel(attempt) {
   if (!attempt) return "";
   const gate = attempt.quality_gate;
+  const checks = gate.data_checks;
   const sample = attempt.phase === "shadow" ? attempt.shadow : attempt.canary;
   const warning = !gate.passed || attempt.phase === "rolled_back";
-  return panel("Release checks", `${gate.rows} labeled rows · ${gate.split === "external" ? "Independent evaluation dataset" : "Shared holdout"}`,
+  return panel("Release checks", `${number.format(gate.rows)} scored rows · ${gate.split === "external" ? "External evaluation dataset" : "Shared holdout"}`,
     `<div class="score-grid">
       ${metric(`Champion · ${gate.metric}`, score(gate.champion_score))}
       ${metric(`Candidate · ${gate.metric}`, score(gate.candidate_score))}
       ${metric("Allowed score drop", score(gate.max_drop))}
     </div><div class="gate-message ${warning ? "warning" : ""}">${icon(gate.passed ? "check" : "activity")}
      <span>${gate.passed ? "Candidate cleared the offline evaluation." : "The score fell below the release threshold."}</span></div>
+    ${checks ? `<p class="section-label mt">From ${number.format(checks.uploaded_rows)} uploaded rows, excluded
+      ${number.format(checks.training_overlap_rows)} training overlap${checks.training_overlap_rows === 1 ? "" : "s"},
+      ${number.format(checks.duplicate_input_rows)} repeated input${checks.duplicate_input_rows === 1 ? "" : "s"}, and
+      ${number.format(checks.missing_target_rows)} unlabeled row${checks.missing_target_rows === 1 ? "" : "s"}.</p>` : ""}
     ${sample?.requests ? `<div class="score-grid mt">
       ${metric("Observed requests", `${sample.requests} / ${attempt.min_requests}`)}
       ${metric("p95 inference latency", sample.p95_ms == null ? "—" : `${sample.p95_ms} ms`, `Budget ${attempt.max_p95_ms} ms`)}
@@ -537,7 +542,8 @@ async function releaseDialog(command, id) {
       <option value="">Choose an uploaded dataset</option>${datasetsOptions}</select></label>` :
     `<label class="field">Candidate model<select name="run_id" required>${models}</select></label>
       <label class="field">Evaluation data<select name="evaluation_dataset_id">
-        <option value="">Shared holdout for the same training dataset</option>${datasetsOptions}</select></label>
+        <option value="">Shared holdout for the same training dataset</option>${datasetsOptions}</select>
+        <small class="quiet">An external dataset needs 20 distinct labeled inputs after training overlaps are removed.</small></label>
       <div class="two-col"><label class="field">Max score drop<input name="max_drop" type="number" min="0" max=".5" step=".01" value=".03" required></label>
       <label class="field">Minimum canary requests<input name="min_requests" type="number" min="3" max="100" value="5" required></label></div>
       <div class="two-col"><label class="field">Max p95 latency (ms)<input name="max_p95_ms" type="number" min=".01" max="5000" step=".01" value="500" required></label>

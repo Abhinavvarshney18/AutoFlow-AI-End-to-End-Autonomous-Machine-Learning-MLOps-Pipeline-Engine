@@ -1,11 +1,14 @@
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.datasets import examples
 from app.main import create_app
+from app.quality import external_evaluation
 from app.releases import route_to_candidate
 
 
@@ -69,6 +72,29 @@ class ReleaseTest(unittest.TestCase):
             }, 201)
             sample = {"records": client.get(base).json()["sample"]}
             settings = {"run_id": replayed["id"], "min_requests": 3, "max_drop": 0, "max_p95_ms": 5000}
+
+            reordered = frame.iloc[::-1, ::-1].copy()
+            first = reordered.index[0]
+            reordered.loc[first, target] = "No" if reordered.loc[first, target] == "Yes" else "Yes"
+            contaminated = self.upload(client, "reordered-training.csv", reordered)
+            outcome = self.post(client, f"{base}/candidates", {**settings, "evaluation_dataset_id": contaminated}, 422)
+            self.assertIn(f"{len(frame)} rows overlapping a training snapshot", outcome["detail"])
+            self.assertIsNone(client.get(base).json()["attempt"])
+
+            independent = frame.dropna(subset=["monthly_charge"]).head(30).copy()
+            independent["monthly_charge"] += 300
+            mixed = pd.concat([frame.head(7), independent, independent.head(1),
+                               independent.tail(1).assign(**{target: None})])
+            mixed_id = self.upload(client, "mixed-evaluation.csv", mixed)
+            external = self.post(client, f"{base}/candidates", {**settings, "evaluation_dataset_id": mixed_id}, 201)
+            self.assertEqual(external["quality_gate"]["split"], "external")
+            self.assertEqual(external["quality_gate"]["rows"], 30)
+            self.assertEqual(external["quality_gate"]["data_checks"], {
+                "uploaded_rows": 39, "missing_target_rows": 1, "training_overlap_rows": 7,
+                "duplicate_input_rows": 1,
+            })
+            self.post(client, f"{base}/rollout", {"attempt_id": external["id"], "action": "abort"})
+
             attempt = self.post(client, f"{base}/candidates", settings, 201)
             self.assertTrue(attempt["quality_gate"]["passed"])
             self.assertEqual(attempt["quality_gate"]["split"], "holdout")
@@ -124,3 +150,22 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(client.post("/api/releases", headers=operator, json={}).status_code, 422)
                 security = client.get("/openapi.json").json()["paths"]["/api/releases"]["post"]["security"]
                 self.assertEqual(security, [{"WorkspaceKey": []}])
+
+    def test_external_rows_are_compared_with_both_training_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first, second, evaluation = [Path(directory) / f"{name}.csv" for name in ("a", "b", "evaluation")]
+            first.write_text("units,date,label\n0,2026-01-01T01:00:00Z,yes\n", encoding="utf-8")
+            second.write_text("units,date,label\n2e0,2026-01-02T01:00:00Z,yes\n", encoding="utf-8")
+            original = [
+                "units,date,label", "-0.0,2026-01-01T22:00:00Z,no", "2.00,2026-01-02,no",
+                *(f"{units},2026-01-03,yes" for units in range(20, 40)),
+            ]
+            schema = [{"name": "units", "kind": "number"}, {"name": "date", "kind": "date"}]
+            evaluation.write_text("\n".join(original), encoding="utf-8")
+            features, labels, checks = external_evaluation(evaluation, "label", schema, (first, second))
+            self.assertEqual(checks["training_overlap_rows"], 2)
+            self.assertEqual(len(features), 20)
+            self.assertEqual(labels.tolist(), ["yes"] * 20)
+            evaluation.write_text("\n".join([*original, "20,2026-01-03T03:00:00Z,no"]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "conflicting target labels"):
+                external_evaluation(evaluation, "label", schema, (first, second))

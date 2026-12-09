@@ -60,6 +60,7 @@ flowchart LR
 - **Explainability.** Global permutation importance measures how shuffling a feature changes held-out performance. Local explanations report how the prediction changes when an input feature is replaced with a missing value.
 - **Monitoring.** The service tracks successful API requests and compares the latest 500 prediction rows with the training distributions using Population Stability Index. A PSI of 0.25 or higher flags a feature. The traffic log stores bin IDs and timing metadata. Prediction inputs are not stored verbatim in the traffic log.
 - **Release control.** Each endpoint keeps one champion and at most one active rollout. The gate requires a compatible task, input schema, target, and class labels. Models fitted on different training snapshots require a separate labeled evaluation dataset. Candidate promotion requires a minimum number of real canary requests within the configured error-rate and p95 inference budgets. Candidate failures fall back to the champion, and budget breaches close the rollout automatically. The rollout journal records routing and promotion decisions.
+- **External evaluation data.** The release gate compares normalized input rows with both training snapshots. It removes overlaps, repeated inputs, and unlabeled rows, then scores both models on the same remaining rows. At least 20 distinct labeled rows must remain. Conflicting labels for identical remaining inputs require correction. The Release Console shows the exclusion counts.
 
 ## Run with Docker
 
